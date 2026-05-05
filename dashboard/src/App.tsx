@@ -390,14 +390,25 @@ function App() {
               <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-2">
                 <Code size={14} /> Configurations
               </h2>
-              {selectedFile && (
-                <button 
-                  onClick={() => setSelectedFile(null)}
-                  className="text-[10px] text-purple-600 dark:text-purple-400 hover:underline"
-                >
-                  Clear Filter
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {selectedServer === currentHost && (
+                  <button 
+                    onClick={() => setShowAddModal(true)}
+                    title="Add New Configuration"
+                    className="p-1 rounded bg-purple-600 dark:bg-purple-500 text-white hover:bg-purple-700 transition-colors shadow-sm"
+                  >
+                    <Plus size={12} />
+                  </button>
+                )}
+                {selectedFile && (
+                  <button 
+                    onClick={() => setSelectedFile(null)}
+                    className="text-[10px] text-purple-600 dark:text-purple-400 hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
             
             <div className="space-y-6">
