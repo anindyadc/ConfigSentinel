@@ -32,6 +32,7 @@ config-sentinel init --server web-prod-01
 ConfigSentinel organizes files into logical groups for better management and security:
 - **Groups**: `nginx`, `env`, `pm2`, `script`, `ssh`, `other`.
 - **Encryption**: Files in `ssh` and `env` groups are **automatically encrypted** to protect sensitive keys and secrets.
+- **Drift Detection**: Detect discrepancies between live files and the repository.
 
 ```bash
 # Add a file to a specific group
@@ -41,11 +42,14 @@ config-sentinel add .env -g env # Auto-encrypted
 # List all monitored files by group
 config-sentinel list
 
+# Check for manual drift (unmanaged changes)
+config-sentinel drift
+
 # Update a file's group or encryption status
 config-sentinel update /path/to/file -g script -e true
 ```
 
-### Remote Server Synchronization
+### Remote Server Synchronization & Health
 ConfigSentinel uses a "Local Agent, Central Repository" model. To sync data across multiple servers:
 
 1. **Configure Remote**: On every server, point to a central private Git repository:
@@ -53,9 +57,16 @@ ConfigSentinel uses a "Local Agent, Central Repository" model. To sync data acro
    config-sentinel remote <your-private-git-repo-url>
    ```
 
-2. **Pushing Data**: When you use `config-sentinel save` or the `watch` service, changes are committed and pushed to the remote repository.
+2. **Configure Health Monitoring**: Point the agent to your dashboard's API for real-time status:
+   ```bash
+   config-sentinel dashboard-url http://your-dashboard-ip:3001
+   ```
 
-3. **Fetching Data**: Use the dashboard's **Refresh Icon** (Top-Right) or the CLI `save` command to pull changes from other servers into your local view.
+3. **Pushing Data**: When you use `config-sentinel save` or the `watch` service, changes are committed and pushed to the remote repository.
+
+4. **Fetching Data**: Use the dashboard's **Refresh Icon** (Top-Right) or the CLI `save` command to pull changes from other servers into your local view.
+
+5. **Health Monitoring**: The dashboard will show a **Green Dot** (Online) next to servers sending heartbeats and a **Red Dot** (Offline) if the agent stops responding.
 
 ### Manual Actions & Restoration
 ```bash

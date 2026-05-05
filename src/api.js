@@ -7,9 +7,34 @@ import fs from 'fs-extra';
 export function startApi(dataDir, port = 3001) {
   const app = express();
   const git = simpleGit(dataDir);
+  const serverHealth = new Map();
 
   app.use(cors());
   app.use(express.json());
+
+  app.post('/api/heartbeat', (req, res) => {
+    const { serverName } = req.body;
+    if (serverName) {
+      serverHealth.set(serverName, Date.now());
+      res.json({ status: 'ok' });
+    } else {
+      res.status(400).json({ error: 'serverName is required' });
+    }
+  });
+
+  app.get('/api/health', (req, res) => {
+    const health = {};
+    const now = Date.now();
+    const OFFLINE_THRESHOLD = 2 * 60 * 1000; // 2 minutes
+
+    serverHealth.forEach((lastSeen, name) => {
+      health[name] = {
+        online: (now - lastSeen) < OFFLINE_THRESHOLD,
+        lastSeen
+      };
+    });
+    res.json(health);
+  });
 
   app.get('/api/history', async (req, res) => {
     try {

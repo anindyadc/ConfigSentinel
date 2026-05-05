@@ -10,11 +10,13 @@ ConfigSentinel is a Node.js-based configuration management tool that uses Git as
 2. **Configuration Grouping & Security**:
    - Use groups to categorize files: `nginx`, `env`, `pm2`, `script`, `ssh`, `other`.
    - **Auto-Encryption**: Files in `ssh` and `env` groups are automatically encrypted using AES-256-GCM before being stored in the data directory.
+   - **Drift Detection**: The `drift` command (and watcher startup) compares live files against the repository to detect unmanaged changes.
    - Use `config-sentinel list` to view monitored files by group.
    - Use `config-sentinel update <path> -g <group>` to change a file's category.
-3. **Remote Synchronization (Multi-Server)**:
+3. **Remote Synchronization & Observability**:
    - **Central Repository**: All servers sync to a shared private Git repository.
    - **Namespacing**: Files are stored as `data/<serverName>/<path>`.
+   - **Health Monitoring**: Agents send heartbeats to the dashboard API via `fetch` POST requests.
    - **Push/Pull Workflow**:
      - Remote nodes `push` changes when they occur.
      - Central nodes (dashboards) `pull` changes via the `refresh` API or `save` command.
@@ -27,6 +29,7 @@ ConfigSentinel is a Node.js-based configuration management tool that uses Git as
 
 ## Development Standards
 - **Backend**: ESM (ES Modules), Commander for CLI, Express for API.
+- **Observability**: Heartbeat-based health monitoring (agent -> dashboard).
 - **Encryption**: AES-256-GCM with PBKDF2 key derivation. Requires `SENTINEL_MASTER_KEY`.
 - **Frontend**: React (TS), Tailwind CSS v4, Lucide icons.
 - **File System**: Use `fs-extra` for all file operations to ensure recursive directory handling.

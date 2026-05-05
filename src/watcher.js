@@ -5,9 +5,59 @@ import fs from 'fs-extra';
 import { simpleGit } from 'simple-git';
 import chalk from 'chalk';
 import { createInterface } from 'readline';
-import { encrypt } from './encryption.js';
+import { encrypt, decrypt } from './encryption.js';
 
 const MASTER_KEY = process.env.SENTINEL_MASTER_KEY;
+
+export async function checkDrift(dataDir) {
+  const localPtrPath = path.join(dataDir, '.local-server');
+  let serverName = os.hostname();
+  if (await fs.pathExists(localPtrPath)) {
+    serverName = (await fs.readFile(localPtrPath, 'utf8')).trim();
+  }
+
+  const serverDir = path.join(dataDir, serverName);
+  const configPath = path.join(serverDir, '.sentinel-config.json');
+  
+  if (!await fs.pathExists(configPath)) {
+    throw new Error(`Server directory for ${serverName} not initialized.`);
+  }
+
+  const config = await fs.readJson(configPath);
+  const drifted = [];
+
+  for (const fileObj of config.monitoredFiles) {
+    if (!await fs.pathExists(fileObj.path)) continue;
+
+    const relativePath = fileObj.path.replace(/^(\w:)?[\/\\]/, '');
+    const repoPath = path.join(serverDir, relativePath);
+
+    if (!await fs.pathExists(repoPath)) {
+      drifted.push(fileObj.path);
+      continue;
+    }
+
+    const liveContent = await fs.readFile(fileObj.path, 'utf8');
+    let repoContent;
+
+    if (fileObj.encrypted) {
+      if (!MASTER_KEY) {
+        console.warn(chalk.yellow(`Skipping drift check for encrypted file ${fileObj.path} (MASTER_KEY missing)`));
+        continue;
+      }
+      const encryptedRepo = await fs.readFile(repoPath, 'utf8');
+      repoContent = decrypt(encryptedRepo, MASTER_KEY);
+    } else {
+      repoContent = await fs.readFile(repoPath, 'utf8');
+    }
+
+    if (liveContent !== repoContent) {
+      drifted.push(fileObj.path);
+    }
+  }
+
+  return drifted;
+}
 
 export async function startWatcher(dataDir) {
   const configPath = path.join(dataDir, '.sentinel-config.json');
@@ -30,6 +80,31 @@ export async function startWatcher(dataDir) {
 
   let monitoredFiles = config.monitoredFiles.map(f => f.path);
   const serverName = config.serverName || os.hostname();
+
+  // Heartbeat Logic
+  if (config.dashboardUrl) {
+    console.log(chalk.blue(`Sending heartbeats to ${config.dashboardUrl}...`));
+    const sendHeartbeat = async () => {
+      try {
+        await fetch(`${config.dashboardUrl}/api/heartbeat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ serverName })
+        });
+      } catch (err) {
+        // Silently fail heartbeats to not spam logs if dashboard is down
+      }
+    };
+    sendHeartbeat();
+    setInterval(sendHeartbeat, 60000); // Every minute
+  }
+
+  // Startup Drift Check
+  const drifted = await checkDrift(dataDir);
+  if (drifted.length > 0) {
+    console.log(chalk.red(`⚠ Warning: ${drifted.length} file(s) have drifted from the repository.`));
+    drifted.forEach(f => console.log(chalk.yellow(`  - ${f}`)));
+  }
 
   if (monitoredFiles.length === 0) {
     console.log(chalk.yellow('No files to monitor. Add files using "add" command.'));

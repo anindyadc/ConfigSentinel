@@ -16,6 +16,11 @@ interface ConfigFile {
   encrypted: boolean;
 }
 
+interface ServerHealth {
+  online: boolean;
+  lastSeen: number;
+}
+
 const API_BASE = 'http://localhost:3001/api';
 
 const GROUP_CONFIG: Record<string, { icon: any, label: string, color: string }> = {
@@ -31,6 +36,7 @@ function App() {
   const [history, setHistory] = useState<Commit[]>([]);
   const [files, setFiles] = useState<ConfigFile[]>([]);
   const [servers, setServers] = useState<string[]>([]);
+  const [serverHealth, setServerHealth] = useState<Record<string, ServerHealth>>({});
   const [selectedServer, setSelectedServer] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [currentHost, setCurrentHost] = useState<string>('');
@@ -55,6 +61,9 @@ function App() {
 
   useEffect(() => {
     initialLoad();
+    fetchHealth();
+    const interval = setInterval(fetchHealth, 30000); // Poll health every 30s
+    return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
@@ -88,6 +97,15 @@ function App() {
     } catch (err) {
       console.error('Error in initial load:', err);
       setLoading(false);
+    }
+  };
+
+  const fetchHealth = async () => {
+    try {
+      const res = await axios.get(`${API_BASE}/health`);
+      setServerHealth(res.data);
+    } catch (err) {
+      console.error('Error fetching health:', err);
     }
   };
 
@@ -263,8 +281,17 @@ function App() {
       <div className="flex-1 flex flex-col overflow-hidden">
         <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 flex items-center px-6 justify-between transition-colors duration-200">
           <div className="flex items-center gap-4">
-            <span className="text-sm text-slate-500 dark:text-slate-400 font-medium">
-              Viewing: <span className="text-purple-600 dark:text-purple-400 font-mono">{selectedServer}</span>
+            <span className="text-sm text-slate-500 dark:text-slate-400 font-medium flex items-center gap-2">
+              Viewing: 
+              <span className="flex items-center gap-1.5">
+                <span className="text-purple-600 dark:text-purple-400 font-mono">{selectedServer}</span>
+                {serverHealth[selectedServer] && (
+                  <span 
+                    className={`w-2 h-2 rounded-full ${serverHealth[selectedServer].online ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)]' : 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]'}`}
+                    title={serverHealth[selectedServer].online ? 'Online' : `Offline (Last seen: ${new Date(serverHealth[selectedServer].lastSeen).toLocaleString()})`}
+                  />
+                )}
+              </span>
               {selectedFile && (
                 <>
                   <ChevronRight size={14} className="inline mx-2 opacity-50" />

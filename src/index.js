@@ -6,7 +6,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import chalk from 'chalk';
 import { createInterface } from 'readline';
-import { startWatcher } from './watcher.js';
+import { startWatcher, checkDrift } from './watcher.js';
 import { startApi } from './api.js';
 import { scanForSecrets } from './security.js';
 import { encrypt, decrypt } from './encryption.js';
@@ -275,6 +275,58 @@ program
       }
     } catch (err) {
       console.error(chalk.red(`Error updating file: ${err.message}`));
+    }
+  });
+
+program
+  .command('dashboard-url <url>')
+  .description('Set the dashboard API URL for heartbeats and health monitoring')
+  .option('-d, --dir <path>', 'Data directory path', DEFAULT_DATA_DIR)
+  .action(async (url, options) => {
+    const dataDir = path.resolve(options.dir);
+    try {
+      const localPtrPath = path.join(dataDir, '.local-server');
+      let serverName = os.hostname();
+      if (await fs.pathExists(localPtrPath)) {
+        serverName = (await fs.readFile(localPtrPath, 'utf8')).trim();
+      }
+
+      const serverDir = path.join(dataDir, serverName);
+      const configPath = path.join(serverDir, '.sentinel-config.json');
+      
+      if (!await fs.pathExists(configPath)) {
+        console.error(chalk.red(`Server directory for ${serverName} not initialized.`));
+        return;
+      }
+
+      const config = await fs.readJson(configPath);
+      config.dashboardUrl = url;
+      await fs.writeJson(configPath, config, { spaces: 2 });
+      console.log(chalk.green(`Dashboard URL set to: ${url}`));
+    } catch (err) {
+      console.error(chalk.red(`Error setting dashboard URL: ${err.message}`));
+    }
+  });
+
+program
+  .command('drift')
+  .description('Check for configuration drift between live files and the repository')
+  .option('-d, --dir <path>', 'Data directory path', DEFAULT_DATA_DIR)
+  .action(async (options) => {
+    const dataDir = path.resolve(options.dir);
+    try {
+      const drifted = await checkDrift(dataDir);
+      if (drifted.length === 0) {
+        console.log(chalk.green('No drift detected. All files match the repository.'));
+      } else {
+        console.log(chalk.red(`\nDrift detected in ${drifted.length} file(s):`));
+        drifted.forEach(f => {
+          console.log(chalk.yellow(`  - ${f}`));
+        });
+        console.log(chalk.blue('\nUse "save" to update the repository or "restore" to revert live files.'));
+      }
+    } catch (err) {
+      console.error(chalk.red(`Error checking drift: ${err.message}`));
     }
   });
 
