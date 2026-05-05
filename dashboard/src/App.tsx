@@ -21,7 +21,9 @@ interface ServerHealth {
   lastSeen: number;
 }
 
-const API_BASE = 'http://localhost:3001/api';
+const API_BASE = import.meta.env.DEV 
+  ? 'http://localhost:3001/api' 
+  : '/api';
 
 const GROUP_CONFIG: Record<string, { icon: any, label: string, color: string }> = {
   nginx: { icon: Settings, label: 'Nginx Configs', color: 'text-emerald-500' },
