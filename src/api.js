@@ -3,6 +3,7 @@ import cors from 'cors';
 import { simpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs-extra';
+import os from 'os';
 import { decrypt } from './encryption.js';
 
 export function startApi(dataDir, port = 3001) {
@@ -79,6 +80,83 @@ export function startApi(dataDir, port = 3001) {
       }
 
       res.json({ content });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/rollback', async (req, res) => {
+    try {
+      const { server, file, commitHash } = req.body;
+      if (!server || !file || !commitHash) {
+        return res.status(400).json({ error: 'server, file, and commitHash are required' });
+      }
+
+      // 1. Verify it's the local server
+      const localServer = os.hostname();
+      const localPtrPath = path.join(dataDir, '.local-server');
+      let confirmedLocal = localServer;
+      if (await fs.pathExists(localPtrPath)) {
+        confirmedLocal = (await fs.readFile(localPtrPath, 'utf8')).trim();
+      }
+      
+      if (server !== confirmedLocal) {
+        return res.status(400).json({ error: 'Rollback only supported for the local dashboard server.' });
+      }
+
+      // 2. Identify the file path in repo
+      const relPath = file.startsWith('/') ? file.substring(1) : file;
+      const repoPath = `${server}/${relPath.replace(/\\/g, '/')}`;
+
+      // 3. Fetch content at commit
+      let content;
+      try {
+        content = await git.show([`${commitHash}:${repoPath}`]);
+      } catch (err) {
+        return res.status(404).json({ error: 'Commit or file version not found' });
+      }
+
+      // 4. Check encryption status
+      const serverConfigPath = path.join(dataDir, server, '.sentinel-config.json');
+      let liveFilePath = null; 
+
+      if (await fs.pathExists(serverConfigPath)) {
+        const serverConfig = await fs.readJson(serverConfigPath);
+        const fileMetadata = serverConfig.monitoredFiles.find(m => {
+          const mRel = (typeof m === 'string' ? m : m.path).replace(/^(\w:)?[\/\\]/, '').replace(/\\/g, '/');
+          const requestRel = relPath.replace(/\\/g, '/');
+          return requestRel === mRel;
+        });
+        
+        if (fileMetadata?.encrypted) {
+          const masterKey = process.env.SENTINEL_MASTER_KEY;
+          if (!masterKey) return res.status(400).json({ error: 'SENTINEL_MASTER_KEY missing' });
+          try {
+            content = decrypt(content, masterKey);
+          } catch (err) {
+            return res.status(500).json({ error: 'Decryption failed' });
+          }
+        }
+        
+        if (fileMetadata?.path) {
+          liveFilePath = fileMetadata.path;
+        }
+      }
+
+      if (!liveFilePath) {
+        return res.status(400).json({ error: 'Could not resolve live file path' });
+      }
+
+      // 5. Write back to live file
+      await fs.ensureDir(path.dirname(liveFilePath));
+      await fs.writeFile(liveFilePath, content);
+
+      // 6. Record the rollback in history
+      const timestamp = new Date().toLocaleString();
+      await git.add('.');
+      await git.commit(`ROLLBACK [${path.basename(file)}] to version ${commitHash.substring(0, 7)} at ${timestamp}`);
+
+      res.json({ message: `Successfully rolled back ${file} to version ${commitHash.substring(0, 7)}` });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

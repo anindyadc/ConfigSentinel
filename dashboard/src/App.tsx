@@ -242,6 +242,26 @@ function App() {
     }
   };
 
+  const handleRollback = async () => {
+    if (!selectedCommit || !selectedServer || !selectedFile) return;
+    
+    if (!window.confirm(`Are you sure you want to rollback ${selectedFile} on ${selectedServer} to version ${selectedCommit.substring(0, 7)}?`)) {
+      return;
+    }
+
+    try {
+      const res = await axios.post(`${API_BASE}/rollback`, {
+        server: selectedServer,
+        file: selectedFile,
+        commitHash: selectedCommit
+      });
+      alert(res.data.message);
+      handleRefresh();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Rollback failed');
+    }
+  };
+
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
@@ -481,14 +501,37 @@ function App() {
           <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-4 transition-colors duration-200">
             {viewMode === 'history' ? (
               selectedCommit ? (
-                <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg">
-                  <ReactDiffViewer
-                    oldValue=""
-                    newValue={diff}
-                    splitView={false}
-                    useDarkTheme={theme === 'dark'}
-                    styles={diffStyles(theme)}
-                  />
+                <div className="space-y-4">
+                  <div className="flex justify-between items-center bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-sm">
+                    <div className="flex items-center gap-3">
+                      <Clock size={16} className="text-slate-400" />
+                      <div>
+                        <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Version Selection</p>
+                        <p className="text-sm font-mono text-purple-600 dark:text-purple-400">{selectedCommit.substring(0, 7)}</p>
+                      </div>
+                    </div>
+                    <button 
+                      onClick={handleRollback}
+                      disabled={selectedServer !== currentHost}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+                        selectedServer === currentHost 
+                        ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-lg shadow-rose-500/20' 
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'
+                      }`}
+                      title={selectedServer !== currentHost ? 'Rollback only supported for the local dashboard server' : 'Revert live file to this version'}
+                    >
+                      <RotateCw size={14} /> Rollback to this version
+                    </button>
+                  </div>
+                  <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg">
+                    <ReactDiffViewer
+                      oldValue=""
+                      newValue={diff}
+                      splitView={false}
+                      useDarkTheme={theme === 'dark'}
+                      styles={diffStyles(theme)}
+                    />
+                  </div>
                 </div>
               ) : (
                 <EmptyState message="Select a commit to view the diff" />
