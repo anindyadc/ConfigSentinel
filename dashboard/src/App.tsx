@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import ReactDiffViewer from 'react-diff-viewer-continued';
-import { Clock, FileText, ChevronRight, Activity, Server, Shield, Sun, Moon, Lock, Settings, Code, Terminal, Key, Package, RotateCw } from 'lucide-react';
+import { Clock, FileText, ChevronRight, Activity, Server, Shield, Sun, Moon, Lock, Settings, Code, Terminal, Key, Package, RotateCw, Folder, FolderPlus, X, Plus } from 'lucide-react';
 
 interface Commit {
   hash: string;
@@ -19,6 +19,13 @@ interface ConfigFile {
 interface ServerHealth {
   online: boolean;
   lastSeen: number;
+  drifted: string[];
+}
+
+interface Secret {
+  pattern: string;
+  line: number;
+  snippet: string;
 }
 
 const API_BASE = import.meta.env.DEV 
@@ -89,7 +96,6 @@ function App() {
   const [files, setFiles] = useState<ConfigFile[]>([]);
   const [servers, setServers] = useState<string[]>([]);
   const [serverHealth, setServerHealth] = useState<Record<string, ServerHealth>>({});
-  const [driftedFiles, setDriftedFiles] = useState<string[]>([]);
   const [selectedServer, setSelectedServer] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [currentHost, setCurrentHost] = useState<string>('');
@@ -101,6 +107,12 @@ function App() {
   const [targetContent, setTargetContent] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [securityReport, setSecurityReport] = useState<Secret[]>([]);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [newFilePath, setNewFilePath] = useState('');
+  const [newGroup, setNewGroup] = useState('');
+  const [newEncrypt, setNewEncrypt] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('sentinel-theme');
     if (saved === 'light' || saved === 'dark') return saved;
@@ -230,6 +242,18 @@ function App() {
       setHistory(res.data);
       setSelectedCommit(null);
       setDiff('');
+
+      // Fetch security report if a file is selected
+      if (file) {
+        try {
+          const secRes = await axios.get(`${API_BASE}/security?server=${server}&file=${encodeURIComponent(file)}`);
+          setSecurityReport(secRes.data.secrets || []);
+        } catch (err) {
+          setSecurityReport([]);
+        }
+      } else {
+        setSecurityReport([]);
+      }
     } catch (err) {
       console.error('Error fetching history:', err);
     }
@@ -262,6 +286,33 @@ function App() {
       handleRefresh();
     } catch (err: any) {
       alert(err.response?.data?.error || 'Rollback failed');
+    }
+  };
+
+  const handleAddFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFilePath || !newGroup) return;
+    
+    setIsSubmitting(true);
+    try {
+      const res = await axios.post(`${API_BASE}/config/add`, {
+        filePath: newFilePath,
+        group: newGroup.toLowerCase(),
+        encrypt: newEncrypt
+      });
+      alert(res.data.message);
+      if (res.data.secrets) {
+        alert('Warning: Potential secrets detected in the added file. Check the security report.');
+      }
+      setShowAddModal(false);
+      setNewFilePath('');
+      setNewGroup('');
+      setNewEncrypt(false);
+      handleRefresh();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to add configuration');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -351,7 +402,11 @@ function App() {
             
             <div className="space-y-6">
               {Object.entries(groupedFiles).map(([group, groupFiles]) => {
-                const config = GROUP_CONFIG[group] || GROUP_CONFIG.other;
+                const config = GROUP_CONFIG[group] || { 
+                  icon: Folder, 
+                  label: group.charAt(0).toUpperCase() + group.slice(1), 
+                  color: 'text-slate-400' 
+                };
                 const Icon = config.icon;
                 return (
                   <div key={group} className="space-y-2">
