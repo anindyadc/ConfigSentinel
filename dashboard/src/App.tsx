@@ -1,0 +1,385 @@
+import { useState, useEffect, useMemo } from 'react';
+import axios from 'axios';
+import ReactDiffViewer from 'react-diff-viewer-continued';
+import { Clock, FileText, ChevronRight, Activity, Server, Shield, Sun, Moon, Lock, Settings, Code, Terminal, Key, Package, RotateCw } from 'lucide-react';
+
+interface Commit {
+  hash: string;
+  date: string;
+  message: string;
+  author_name: string;
+}
+
+interface ConfigFile {
+  path: string;
+  group: string;
+  encrypted: boolean;
+}
+
+const API_BASE = 'http://localhost:3001/api';
+
+const GROUP_CONFIG: Record<string, { icon: any, label: string, color: string }> = {
+  nginx: { icon: Settings, label: 'Nginx Configs', color: 'text-emerald-500' },
+  env: { icon: Lock, label: 'Environment Files', color: 'text-amber-500' },
+  pm2: { icon: Package, label: 'PM2 Ecosystem', color: 'text-blue-500' },
+  script: { icon: Terminal, label: 'Custom Scripts', color: 'text-purple-500' },
+  ssh: { icon: Key, label: 'SSH Keys', color: 'text-rose-500' },
+  other: { icon: FileText, label: 'Other Files', color: 'text-slate-500' }
+};
+
+function App() {
+  const [history, setHistory] = useState<Commit[]>([]);
+  const [files, setFiles] = useState<ConfigFile[]>([]);
+  const [servers, setServers] = useState<string[]>([]);
+  const [selectedServer, setSelectedServer] = useState<string>('');
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [currentHost, setCurrentHost] = useState<string>('');
+  const [selectedCommit, setSelectedCommit] = useState<string | null>(null);
+  const [diff, setDiff] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('sentinel-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('sentinel-theme', theme);
+    if (theme === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    initialLoad();
+  }, []);
+
+  useEffect(() => {
+    if (selectedServer) {
+      fetchServerData(selectedServer);
+    }
+  }, [selectedServer]);
+
+  useEffect(() => {
+    if (selectedServer) {
+      fetchHistory(selectedServer, selectedFile);
+    }
+  }, [selectedFile]);
+
+  const initialLoad = async () => {
+    try {
+      const [configRes, serversRes] = await Promise.all([
+        axios.get(`${API_BASE}/config`),
+        axios.get(`${API_BASE}/servers`)
+      ]);
+      const host = configRes.data.serverName || 'Unknown Server';
+      setCurrentHost(host);
+      
+      const serverList = serversRes.data;
+      if (!serverList.includes(host)) {
+        serverList.push(host);
+      }
+      setServers(serverList);
+      setSelectedServer(host);
+      setLoading(false);
+    } catch (err) {
+      console.error('Error in initial load:', err);
+      setLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await axios.post(`${API_BASE}/refresh`);
+      const serversRes = await axios.get(`${API_BASE}/servers`);
+      setServers(serversRes.data);
+      await fetchServerData(selectedServer);
+    } catch (err) {
+      console.error('Refresh failed:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const fetchServerData = async (server: string) => {
+    try {
+      const filesRes = await axios.get(`${API_BASE}/files?server=${server}`);
+      setFiles(filesRes.data);
+      setSelectedFile(null);
+      await fetchHistory(server, null);
+    } catch (err) {
+      console.error('Error fetching server data:', err);
+    }
+  };
+
+  const fetchHistory = async (server: string, file: string | null) => {
+    try {
+      const url = file 
+        ? `${API_BASE}/history?server=${server}&file=${encodeURIComponent(file)}`
+        : `${API_BASE}/history?server=${server}`;
+      const res = await axios.get(url);
+      setHistory(res.data);
+      setSelectedCommit(null);
+      setDiff('');
+    } catch (err) {
+      console.error('Error fetching history:', err);
+    }
+  };
+
+  const viewDiff = async (hash: string) => {
+    try {
+      const res = await axios.get(`${API_BASE}/diff/${hash}`);
+      setDiff(res.data.diff);
+      setSelectedCommit(hash);
+    } catch (err) {
+      console.error('Error fetching diff:', err);
+    }
+  };
+
+  const toggleTheme = () => {
+    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
+  };
+
+  const toggleFileFilter = (file: string) => {
+    setSelectedFile(prev => prev === file ? null : file);
+  };
+
+  const groupedFiles = useMemo(() => {
+    const groups: Record<string, ConfigFile[]> = {};
+    files.forEach(file => {
+      const g = file.group || 'other';
+      if (!groups[g]) groups[g] = [];
+      groups[g].push(file);
+    });
+    return groups;
+  }, [files]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-slate-100 dark:bg-slate-900 text-slate-900 dark:text-white transition-colors duration-200">
+        <Activity className="animate-spin mr-2" />
+        Loading ConfigSentinel...
+      </div>
+    );
+  }
+
+  return (
+    <div className={`flex h-screen font-sans transition-colors duration-200 ${theme === 'dark' ? 'bg-slate-950 text-slate-200' : 'bg-slate-50 text-slate-800'}`}>
+      {/* Sidebar */}
+      <div className="w-64 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col transition-colors duration-200">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-1">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Shield className="text-purple-600 dark:text-purple-500" />
+              <h1 className="font-bold text-lg tracking-tight dark:text-white">ConfigSentinel</h1>
+            </div>
+            <button 
+              onClick={toggleTheme}
+              className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            >
+              {theme === 'dark' ? <Sun size={14} className="text-yellow-500" /> : <Moon size={14} className="text-slate-600" />}
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 px-2 py-1 bg-slate-50 dark:bg-slate-800/50 rounded border border-slate-200 dark:border-slate-700/50 mt-2 overflow-hidden transition-colors duration-200">
+            <Activity size={10} className="text-green-600 dark:text-green-500 shrink-0" />
+            <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 uppercase tracking-widest truncate">Local: {currentHost}</span>
+          </div>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-6">
+          <section>
+            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+              <Server size={14} /> Browse Servers
+            </h2>
+            <select 
+              value={selectedServer}
+              onChange={(e) => {
+                setSelectedServer(e.target.value);
+                setSelectedFile(null);
+              }}
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm rounded p-2 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-colors duration-200 dark:text-slate-200"
+            >
+              {servers.map(s => (
+                <option key={s} value={s}>{s === currentHost ? `${s} (Local)` : s}</option>
+              ))}
+            </select>
+          </section>
+
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-2">
+                <Code size={14} /> Configurations
+              </h2>
+              {selectedFile && (
+                <button 
+                  onClick={() => setSelectedFile(null)}
+                  className="text-[10px] text-purple-600 dark:text-purple-400 hover:underline"
+                >
+                  Clear Filter
+                </button>
+              )}
+            </div>
+            
+            <div className="space-y-6">
+              {Object.entries(groupedFiles).map(([group, groupFiles]) => {
+                const config = GROUP_CONFIG[group] || GROUP_CONFIG.other;
+                const Icon = config.icon;
+                return (
+                  <div key={group} className="space-y-2">
+                    <h3 className={`text-[10px] font-bold uppercase tracking-tight flex items-center gap-1.5 px-1 ${config.color} opacity-80`}>
+                      <Icon size={12} /> {config.label}
+                    </h3>
+                    <ul className="space-y-1">
+                      {groupFiles.map((file) => (
+                        <li 
+                          key={file.path} 
+                          onClick={() => toggleFileFilter(file.path)}
+                          className={`text-xs py-1.5 px-2 rounded border cursor-pointer flex items-center gap-2 overflow-hidden transition-colors duration-200 ${
+                            selectedFile === file.path 
+                              ? 'bg-purple-100 dark:bg-purple-900/30 border-purple-300 dark:border-purple-700/50 text-purple-700 dark:text-purple-300' 
+                              : 'bg-slate-100 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/30 hover:border-slate-300 dark:hover:border-slate-600'
+                          }`}
+                          title={file.path}
+                        >
+                          {file.encrypted ? <Lock size={10} className="text-amber-500 shrink-0" /> : <FileText size={10} className="opacity-40 shrink-0" />}
+                          <span className="truncate">{file.path.split('/').pop()}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+              {files.length === 0 && <p className="text-xs text-slate-400 dark:text-slate-600 italic px-3">No configurations found</p>}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 flex items-center px-6 justify-between transition-colors duration-200">
+          <div className="flex items-center gap-4">
+            <span className="text-sm text-slate-500 dark:text-slate-400 font-medium">
+              Viewing: <span className="text-purple-600 dark:text-purple-400 font-mono">{selectedServer}</span>
+              {selectedFile && (
+                <>
+                  <ChevronRight size={14} className="inline mx-2 opacity-50" />
+                  <span className="text-slate-600 dark:text-slate-300 font-mono">{selectedFile.split('/').pop()}</span>
+                </>
+              )}
+            </span>
+          </div>
+          <button 
+            onClick={handleRefresh}
+            disabled={refreshing}
+            title="Refresh Data"
+            className={`p-2 rounded-lg bg-white dark:bg-slate-800 hover:bg-purple-50 dark:hover:bg-purple-900/20 border border-slate-200 dark:border-slate-700 text-purple-600 dark:text-purple-400 transition-all duration-200 flex items-center justify-center ${refreshing ? 'opacity-50 cursor-not-allowed' : ''}`}
+          >
+            <RotateCw size={18} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+        </header>
+
+        <main className="flex-1 overflow-hidden flex">
+          {/* Commit List */}
+          <div className="w-1/3 border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-4 bg-white/50 dark:bg-slate-900/20 transition-colors duration-200">
+            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-2">
+              <Clock size={14} /> Change History
+            </h2>
+            <div className="space-y-3">
+              {history.map((commit) => (
+                <div 
+                  key={commit.hash}
+                  onClick={() => viewDiff(commit.hash)}
+                  className={`p-3 rounded border cursor-pointer transition-all duration-200 ${
+                    selectedCommit === commit.hash 
+                      ? 'bg-purple-50 dark:bg-purple-900/20 border-purple-500/50 shadow-[0_0_15px_-5px_rgba(168,85,247,0.2)] dark:shadow-[0_0_15px_-5px_rgba(168,85,247,0.4)]' 
+                      : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-sm'
+                  }`}
+                >
+                  <div className="flex justify-between items-center mb-1 gap-2">
+                    <span className="text-xs font-mono text-slate-500 shrink-0">{commit.hash.substring(0, 7)}</span>
+                    <span className="text-[10px] text-slate-500 whitespace-nowrap">{new Date(commit.date).toLocaleString()}</span>
+                  </div>
+                  <p className={`text-sm font-medium line-clamp-2 ${selectedCommit === commit.hash ? 'text-purple-700 dark:text-slate-200' : 'text-slate-700 dark:text-slate-200'}`}>{commit.message}</p>
+                </div>
+              ))}
+              {history.length === 0 && (
+                <div className="text-center py-10 text-slate-400 dark:text-slate-600">
+                  <Clock size={32} className="mx-auto mb-2 opacity-20" />
+                  <p className="text-sm">No history for this server</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Diff View */}
+          <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-4 transition-colors duration-200">
+            {selectedCommit ? (
+              <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg">
+                <ReactDiffViewer
+                  oldValue=""
+                  newValue={diff}
+                  splitView={false}
+                  useDarkTheme={theme === 'dark'}
+                  styles={{
+                    variables: {
+                      dark: {
+                        diffViewerBackground: '#020617',
+                        diffViewerColor: '#cbd5e1',
+                        addedBackground: '#064e3b',
+                        addedColor: '#6ee7b7',
+                        removedBackground: '#7f1d1d',
+                        removedColor: '#fca5a5',
+                        wordAddedBackground: '#065f46',
+                        wordRemovedBackground: '#991b1b',
+                        addedGutterBackground: '#064e3b',
+                        removedGutterBackground: '#7f1d1d',
+                        gutterColor: '#475569',
+                        codeFoldGutterBackground: '#1e293b',
+                        codeFoldBackground: '#0f172a',
+                        emptyLineBackground: '#020617',
+                        lineNumberColor: '#475569',
+                        diffViewerTitleBackground: '#0f172a',
+                        diffViewerTitleColor: '#94a3b8',
+                      },
+                      light: {
+                        diffViewerBackground: '#ffffff',
+                        diffViewerColor: '#334155',
+                        addedBackground: '#ecfdf5',
+                        addedColor: '#047857',
+                        removedBackground: '#fef2f2',
+                        removedColor: '#b91c1c',
+                        wordAddedBackground: '#d1fae5',
+                        wordRemovedBackground: '#fee2e2',
+                        addedGutterBackground: '#ecfdf5',
+                        removedGutterBackground: '#fef2f2',
+                        gutterColor: '#94a3b8',
+                        codeFoldGutterBackground: '#f1f5f9',
+                        codeFoldBackground: '#f8fafc',
+                        emptyLineBackground: '#ffffff',
+                        lineNumberColor: '#64748b',
+                        diffViewerTitleBackground: '#f8fafc',
+                        diffViewerTitleColor: '#475569',
+                      }
+                    }
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center text-slate-300 dark:text-slate-500">
+                <ChevronRight size={48} className="mb-4 text-slate-200 dark:text-slate-800" />
+                <p>Select a commit to view the diff</p>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+export default App;

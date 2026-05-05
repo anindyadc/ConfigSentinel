@@ -1,0 +1,156 @@
+import express from 'express';
+import cors from 'cors';
+import { simpleGit } from 'simple-git';
+import path from 'path';
+import fs from 'fs-extra';
+
+export function startApi(dataDir, port = 3001) {
+  const app = express();
+  const git = simpleGit(dataDir);
+
+  app.use(cors());
+  app.use(express.json());
+
+  app.get('/api/history', async (req, res) => {
+    try {
+      const { server, file } = req.query;
+      let options = [];
+      if (server) {
+        let filterPath = `${server}/`;
+        if (file) {
+          const relativeFile = file.startsWith('/') ? file.substring(1) : file;
+          filterPath = `${server}/${relativeFile}`;
+        }
+        options = [ '--', filterPath ];
+      }
+      
+      const log = await git.log(options);
+      console.log(`History fetch for server: ${server}, file: ${file} -> Found ${log.all.length} commits`);
+      res.json(log.all);
+    } catch (err) {
+      if (err.message.includes('does not have any commits yet') || err.message.includes('fatal: your current branch')) {
+        res.json([]);
+      } else {
+        res.status(500).json({ error: err.message });
+      }
+    }
+  });
+
+  app.get('/api/diff/:commitHash', async (req, res) => {
+    try {
+      const { commitHash } = req.params;
+      const diff = await git.show([commitHash]);
+      res.json({ diff });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/servers', async (req, res) => {
+    try {
+      if (!await fs.pathExists(dataDir)) {
+        return res.json([]);
+      }
+      const entries = await fs.readdir(dataDir, { withFileTypes: true });
+      const servers = entries
+        .filter(e => e.isDirectory() && !e.name.startsWith('.'))
+        .map(e => e.name);
+      res.json(servers);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/files', async (req, res) => {
+    try {
+      const { server } = req.query;
+      if (server) {
+        const serverPath = path.join(dataDir, server);
+        if (!await fs.pathExists(serverPath)) {
+          return res.json([]);
+        }
+        
+        // Check if we have a config for this server to get metadata
+        const serverConfigPath = path.join(serverPath, '.sentinel-config.json');
+        let serverConfig = { monitoredFiles: [] };
+        if (await fs.pathExists(serverConfigPath)) {
+          serverConfig = await fs.readJson(serverConfigPath);
+        } else {
+          // Fallback to root config if server-specific doesn't exist yet
+          const rootConfigPath = path.join(dataDir, '.sentinel-config.json');
+          if (await fs.pathExists(rootConfigPath)) {
+            const rootConfig = await fs.readJson(rootConfigPath);
+            if (rootConfig.serverName === server) {
+              serverConfig = rootConfig;
+            }
+          }
+        }
+
+        const getFiles = async (dir) => {
+          const subdirs = await fs.readdir(dir, { withFileTypes: true });
+          const files = await Promise.all(subdirs.map((subdir) => {
+            const res = path.resolve(dir, subdir.name);
+            return subdir.isDirectory() ? getFiles(res) : res;
+          }));
+          return files.flat();
+        };
+
+        const allFiles = await getFiles(serverPath);
+        const results = allFiles
+          .filter(f => !f.endsWith('.sentinel-config.json'))
+          .map(f => {
+            const rel = path.relative(serverPath, f);
+            const displayPath = '/' + rel.replace(/\\/g, '/');
+            const metadata = serverConfig.monitoredFiles.find(m => {
+              const mRel = (typeof m === 'string' ? m : m.path).replace(/^(\w:)?[\/\\]/, '').replace(/\\/g, '/');
+              return rel.replace(/\\/g, '/') === mRel;
+            });
+
+            return {
+              path: displayPath,
+              group: metadata?.group || 'other',
+              encrypted: metadata?.encrypted || false
+            };
+          });
+        res.json(results);
+      } else {
+        res.json([]);
+      }
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/config', async (req, res) => {
+    try {
+      const configPath = path.join(dataDir, '.sentinel-config.json');
+      if (await fs.pathExists(configPath)) {
+        const config = await fs.readJson(configPath);
+        res.json(config);
+      } else {
+        res.json({});
+      }
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/refresh', async (req, res) => {
+    try {
+      const remotes = await git.getRemotes();
+      if (remotes.length > 0) {
+        await git.pull();
+        res.json({ message: 'Pulled latest changes from remote.' });
+      } else {
+        res.json({ message: 'No remote configured. Local data refreshed.' });
+      }
+    } catch (err) {
+      // If pull fails (e.g. no upstream branch), we still want the UI to refresh local data
+      res.status(200).json({ warning: `Git pull failed: ${err.message}. Showing local data.` });
+    }
+  });
+
+  app.listen(port, () => {
+    console.log(`API Service running at http://localhost:${port}`);
+  });
+}

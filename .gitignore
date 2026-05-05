@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.env
+.sentinel-config.json
+data/
+*.log
+.DS_Store
+dashboard/node_modules/
+dashboard/dist/
