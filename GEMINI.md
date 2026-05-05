@@ -14,6 +14,7 @@ ConfigSentinel is a Node.js-based configuration management tool that uses Git as
    - Use `config-sentinel list` to view monitored files; the CLI dynamically detects and sorts all custom groups.
 3. **Dashboard Orchestration**:
    - **UI-Driven Add**: Users can add files to the local server directly via the dashboard.
+   - **Stop Monitoring**: Users can remove files from tracking via the UI (trash icon). This removes the backup but preserves the live file.
    - **Security Observability**: The dashboard runs automated secret scans and displays alerts for sensitive data.
    - **Remote Synchronization**: Agents send heartbeats (including drift status) to the dashboard API.
 4. **Security**: 

@@ -82,6 +82,13 @@ The dashboard is split into three main areas:
 4. Toggle encryption if needed (auto-enabled for `ssh` and `env`).
 5. Submit to instantly back up the file to the Git repository.
 
+### Stop Monitoring (Delete)
+*Available for the Local Server only.*
+1. Hover over a file in the sidebar.
+2. Click the **Red Trash Icon**.
+3. Confirm the prompt to stop tracking the file. 
+   - **Note**: This removes the file from ConfigSentinel and the Git repo, but it **does not** delete the live file on the server.
+
 ### Server Compare
 1. Select a file in the sidebar.
 2. Switch the header toggle to **Compare**.
