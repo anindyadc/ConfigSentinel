@@ -32,6 +32,56 @@ const GROUP_CONFIG: Record<string, { icon: any, label: string, color: string }> 
   other: { icon: FileText, label: 'Other Files', color: 'text-slate-500' }
 };
 
+const EmptyState = ({ message }: { message: string }) => (
+  <div className="h-full flex flex-col items-center justify-center text-slate-300 dark:text-slate-500">
+    <ChevronRight size={48} className="mb-4 text-slate-200 dark:text-slate-800" />
+    <p>{message}</p>
+  </div>
+);
+
+const diffStyles = (theme: 'light' | 'dark') => ({
+  variables: {
+    dark: {
+      diffViewerBackground: '#020617',
+      diffViewerColor: '#cbd5e1',
+      addedBackground: '#064e3b',
+      addedColor: '#6ee7b7',
+      removedBackground: '#7f1d1d',
+      removedColor: '#fca5a5',
+      wordAddedBackground: '#065f46',
+      wordRemovedBackground: '#991b1b',
+      addedGutterBackground: '#064e3b',
+      removedGutterBackground: '#7f1d1d',
+      gutterColor: '#475569',
+      codeFoldGutterBackground: '#1e293b',
+      codeFoldBackground: '#0f172a',
+      emptyLineBackground: '#020617',
+      lineNumberColor: '#475569',
+      diffViewerTitleBackground: '#0f172a',
+      diffViewerTitleColor: '#94a3b8',
+    },
+    light: {
+      diffViewerBackground: '#ffffff',
+      diffViewerColor: '#334155',
+      addedBackground: '#ecfdf5',
+      addedColor: '#047857',
+      removedBackground: '#fef2f2',
+      removedColor: '#b91c1c',
+      wordAddedBackground: '#d1fae5',
+      wordRemovedBackground: '#fee2e2',
+      addedGutterBackground: '#ecfdf5',
+      removedGutterBackground: '#fef2f2',
+      gutterColor: '#94a3b8',
+      codeFoldGutterBackground: '#f1f5f9',
+      codeFoldBackground: '#f8fafc',
+      emptyLineBackground: '#ffffff',
+      lineNumberColor: '#64748b',
+      diffViewerTitleBackground: '#f8fafc',
+      diffViewerTitleColor: '#475569',
+    }
+  }
+});
+
 function App() {
   const [history, setHistory] = useState<Commit[]>([]);
   const [files, setFiles] = useState<ConfigFile[]>([]);
@@ -42,6 +92,10 @@ function App() {
   const [currentHost, setCurrentHost] = useState<string>('');
   const [selectedCommit, setSelectedCommit] = useState<string | null>(null);
   const [diff, setDiff] = useState<string>('');
+  const [viewMode, setViewMode] = useState<'history' | 'compare'>('history');
+  const [compareTargetServer, setCompareTargetServer] = useState<string>('');
+  const [sourceContent, setSourceContent] = useState<string>('');
+  const [targetContent, setTargetContent] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -75,8 +129,17 @@ function App() {
   useEffect(() => {
     if (selectedServer) {
       fetchHistory(selectedServer, selectedFile);
+      if (viewMode === 'compare' && selectedFile) {
+        fetchCompareData();
+      }
     }
-  }, [selectedFile]);
+  }, [selectedFile, viewMode]);
+
+  useEffect(() => {
+    if (viewMode === 'compare' && compareTargetServer && selectedFile) {
+      fetchCompareData();
+    }
+  }, [compareTargetServer]);
 
   const initialLoad = async () => {
     try {
@@ -97,6 +160,27 @@ function App() {
     } catch (err) {
       console.error('Error in initial load:', err);
       setLoading(false);
+    }
+  };
+
+  const fetchCompareData = async () => {
+    if (!selectedServer || !selectedFile) return;
+    try {
+      const sourceRes = await axios.get(`${API_BASE}/content?server=${selectedServer}&file=${encodeURIComponent(selectedFile)}`);
+      setSourceContent(sourceRes.data.content);
+
+      if (compareTargetServer) {
+        try {
+          const targetRes = await axios.get(`${API_BASE}/content?server=${compareTargetServer}&file=${encodeURIComponent(selectedFile)}`);
+          setTargetContent(targetRes.data.content);
+        } catch (err) {
+          setTargetContent('// File not found on target server');
+        }
+      } else {
+        setTargetContent('');
+      }
+    } catch (err) {
+      console.error('Error fetching compare data:', err);
     }
   };
 
@@ -300,6 +384,20 @@ function App() {
               )}
             </span>
           </div>
+
+          {selectedFile && (
+            <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-lg">
+              <button 
+                onClick={() => setViewMode('history')}
+                className={`px-3 py-1 text-xs rounded-md transition-all ${viewMode === 'history' ? 'bg-white dark:bg-slate-700 shadow-sm text-purple-600 dark:text-purple-400 font-bold' : 'text-slate-500'}`}
+              >History</button>
+              <button 
+                onClick={() => setViewMode('compare')}
+                className={`px-3 py-1 text-xs rounded-md transition-all ${viewMode === 'compare' ? 'bg-white dark:bg-slate-700 shadow-sm text-purple-600 dark:text-purple-400 font-bold' : 'text-slate-500'}`}
+              >Compare</button>
+            </div>
+          )}
+
           <button 
             onClick={handleRefresh}
             disabled={refreshing}
@@ -311,96 +409,106 @@ function App() {
         </header>
 
         <main className="flex-1 overflow-hidden flex">
-          {/* Commit List */}
-          <div className="w-1/3 border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-4 bg-white/50 dark:bg-slate-900/20 transition-colors duration-200">
-            <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-2">
-              <Clock size={14} /> Change History
-            </h2>
-            <div className="space-y-3">
-              {history.map((commit) => (
-                <div 
-                  key={commit.hash}
-                  onClick={() => viewDiff(commit.hash)}
-                  className={`p-3 rounded border cursor-pointer transition-all duration-200 ${
-                    selectedCommit === commit.hash 
-                      ? 'bg-purple-50 dark:bg-purple-900/20 border-purple-500/50 shadow-[0_0_15px_-5px_rgba(168,85,247,0.2)] dark:shadow-[0_0_15px_-5px_rgba(168,85,247,0.4)]' 
-                      : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-sm'
-                  }`}
-                >
-                  <div className="flex justify-between items-center mb-1 gap-2">
-                    <span className="text-xs font-mono text-slate-500 shrink-0">{commit.hash.substring(0, 7)}</span>
-                    <span className="text-[10px] text-slate-500 whitespace-nowrap">{new Date(commit.date).toLocaleString()}</span>
+          {viewMode === 'history' ? (
+            /* Commit List */
+            <div className="w-1/3 border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-4 bg-white/50 dark:bg-slate-900/20 transition-colors duration-200">
+              <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-2">
+                <Clock size={14} /> Change History
+              </h2>
+              <div className="space-y-3">
+                {history.map((commit) => (
+                  <div 
+                    key={commit.hash}
+                    onClick={() => viewDiff(commit.hash)}
+                    className={`p-3 rounded border cursor-pointer transition-all duration-200 ${
+                      selectedCommit === commit.hash 
+                        ? 'bg-purple-50 dark:bg-purple-900/20 border-purple-500/50 shadow-[0_0_15px_-5px_rgba(168,85,247,0.2)] dark:shadow-[0_0_15px_-5px_rgba(168,85,247,0.4)]' 
+                        : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-sm'
+                    }`}
+                  >
+                    <div className="flex justify-between items-center mb-1 gap-2">
+                      <span className="text-xs font-mono text-slate-500 shrink-0">{commit.hash.substring(0, 7)}</span>
+                      <span className="text-[10px] text-slate-500 whitespace-nowrap">{new Date(commit.date).toLocaleString()}</span>
+                    </div>
+                    <p className={`text-sm font-medium line-clamp-2 ${selectedCommit === commit.hash ? 'text-purple-700 dark:text-slate-200' : 'text-slate-700 dark:text-slate-200'}`}>{commit.message}</p>
                   </div>
-                  <p className={`text-sm font-medium line-clamp-2 ${selectedCommit === commit.hash ? 'text-purple-700 dark:text-slate-200' : 'text-slate-700 dark:text-slate-200'}`}>{commit.message}</p>
-                </div>
-              ))}
-              {history.length === 0 && (
-                <div className="text-center py-10 text-slate-400 dark:text-slate-600">
-                  <Clock size={32} className="mx-auto mb-2 opacity-20" />
-                  <p className="text-sm">No history for this server</p>
-                </div>
-              )}
+                ))}
+                {history.length === 0 && (
+                  <div className="text-center py-10 text-slate-400 dark:text-slate-600">
+                    <Clock size={32} className="mx-auto mb-2 opacity-20" />
+                    <p className="text-sm">No history for this server</p>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          ) : (
+            /* Compare Sidebar */
+            <div className="w-1/3 border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-4 bg-white/50 dark:bg-slate-900/20 transition-colors duration-200">
+              <h2 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-2">
+                <RotateCw size={14} /> Compare Servers
+              </h2>
+              <div className="space-y-4">
+                <section>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block tracking-widest">Source Server</label>
+                  <div className="p-3 bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/50 rounded text-sm font-mono flex items-center gap-2 transition-colors">
+                    <Server size={14} className="text-purple-500" /> {selectedServer}
+                  </div>
+                </section>
+                <section>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block tracking-widest">Compare With</label>
+                  <select 
+                    value={compareTargetServer}
+                    onChange={(e) => setCompareTargetServer(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm rounded p-3 focus:outline-none focus:ring-1 focus:ring-purple-500 transition-all duration-200 dark:text-slate-200"
+                  >
+                    <option value="">Select Target Server</option>
+                    {servers.filter(s => s !== selectedServer).map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </section>
+                <div className="p-4 rounded-lg bg-blue-50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/30">
+                  <p className="text-[10px] text-blue-600 dark:text-blue-400 leading-relaxed uppercase font-bold tracking-wider mb-1">Comparison Insight</p>
+                  <p className="text-xs text-blue-700/70 dark:text-blue-300/60 leading-relaxed">
+                    This view compares the <span className="font-bold">live state</span> of the file between two servers. Use it to ensure consistency across your cluster.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
-          {/* Diff View */}
+          {/* Diff View Area */}
           <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-4 transition-colors duration-200">
-            {selectedCommit ? (
-              <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg">
-                <ReactDiffViewer
-                  oldValue=""
-                  newValue={diff}
-                  splitView={false}
-                  useDarkTheme={theme === 'dark'}
-                  styles={{
-                    variables: {
-                      dark: {
-                        diffViewerBackground: '#020617',
-                        diffViewerColor: '#cbd5e1',
-                        addedBackground: '#064e3b',
-                        addedColor: '#6ee7b7',
-                        removedBackground: '#7f1d1d',
-                        removedColor: '#fca5a5',
-                        wordAddedBackground: '#065f46',
-                        wordRemovedBackground: '#991b1b',
-                        addedGutterBackground: '#064e3b',
-                        removedGutterBackground: '#7f1d1d',
-                        gutterColor: '#475569',
-                        codeFoldGutterBackground: '#1e293b',
-                        codeFoldBackground: '#0f172a',
-                        emptyLineBackground: '#020617',
-                        lineNumberColor: '#475569',
-                        diffViewerTitleBackground: '#0f172a',
-                        diffViewerTitleColor: '#94a3b8',
-                      },
-                      light: {
-                        diffViewerBackground: '#ffffff',
-                        diffViewerColor: '#334155',
-                        addedBackground: '#ecfdf5',
-                        addedColor: '#047857',
-                        removedBackground: '#fef2f2',
-                        removedColor: '#b91c1c',
-                        wordAddedBackground: '#d1fae5',
-                        wordRemovedBackground: '#fee2e2',
-                        addedGutterBackground: '#ecfdf5',
-                        removedGutterBackground: '#fef2f2',
-                        gutterColor: '#94a3b8',
-                        codeFoldGutterBackground: '#f1f5f9',
-                        codeFoldBackground: '#f8fafc',
-                        emptyLineBackground: '#ffffff',
-                        lineNumberColor: '#64748b',
-                        diffViewerTitleBackground: '#f8fafc',
-                        diffViewerTitleColor: '#475569',
-                      }
-                    }
-                  }}
-                />
-              </div>
+            {viewMode === 'history' ? (
+              selectedCommit ? (
+                <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg">
+                  <ReactDiffViewer
+                    oldValue=""
+                    newValue={diff}
+                    splitView={false}
+                    useDarkTheme={theme === 'dark'}
+                    styles={diffStyles(theme)}
+                  />
+                </div>
+              ) : (
+                <EmptyState message="Select a commit to view the diff" />
+              )
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-slate-300 dark:text-slate-500">
-                <ChevronRight size={48} className="mb-4 text-slate-200 dark:text-slate-800" />
-                <p>Select a commit to view the diff</p>
-              </div>
+              compareTargetServer ? (
+                <div className="rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-lg">
+                  <ReactDiffViewer
+                    oldValue={targetContent}
+                    newValue={sourceContent}
+                    splitView={true}
+                    leftTitle={`${compareTargetServer} (Target)`}
+                    rightTitle={`${selectedServer} (Source)`}
+                    useDarkTheme={theme === 'dark'}
+                    styles={diffStyles(theme)}
+                  />
+                </div>
+              ) : (
+                <EmptyState message="Select a server to compare with" />
+              )
             )}
           </div>
         </main>

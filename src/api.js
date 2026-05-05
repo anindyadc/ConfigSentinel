@@ -3,6 +3,7 @@ import cors from 'cors';
 import { simpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs-extra';
+import { decrypt } from './encryption.js';
 
 export function startApi(dataDir, port = 3001) {
   const app = express();
@@ -34,6 +35,53 @@ export function startApi(dataDir, port = 3001) {
       };
     });
     res.json(health);
+  });
+
+  app.get('/api/content', async (req, res) => {
+    try {
+      const { server, file } = req.query;
+      if (!server || !file) {
+        return res.status(400).json({ error: 'server and file are required' });
+      }
+
+      const relPath = file.startsWith('/') ? file.substring(1) : file;
+      const filePath = path.join(dataDir, server, relPath);
+
+      if (!await fs.pathExists(filePath)) {
+        return res.status(404).json({ error: 'File not found' });
+      }
+
+      // Check encryption status from server config
+      const serverConfigPath = path.join(dataDir, server, '.sentinel-config.json');
+      let isEncrypted = false;
+      if (await fs.pathExists(serverConfigPath)) {
+        const serverConfig = await fs.readJson(serverConfigPath);
+        const fileMetadata = serverConfig.monitoredFiles.find(m => {
+          const mRel = (typeof m === 'string' ? m : m.path).replace(/^(\w:)?[\/\\]/, '').replace(/\\/g, '/');
+          const requestRel = relPath.replace(/\\/g, '/');
+          return requestRel === mRel;
+        });
+        isEncrypted = fileMetadata?.encrypted || false;
+      }
+
+      let content = await fs.readFile(filePath, 'utf8');
+
+      if (isEncrypted) {
+        const masterKey = process.env.SENTINEL_MASTER_KEY;
+        if (!masterKey) {
+          return res.status(400).json({ error: 'SENTINEL_MASTER_KEY missing' });
+        }
+        try {
+          content = decrypt(content, masterKey);
+        } catch (err) {
+          return res.status(500).json({ error: 'Decryption failed' });
+        }
+      }
+
+      res.json({ content });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get('/api/history', async (req, res) => {
