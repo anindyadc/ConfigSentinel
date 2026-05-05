@@ -423,6 +423,59 @@ export function startApi(dataDir, port = 3001) {
     }
   });
 
+  app.post('/api/config/remove', async (req, res) => {
+    try {
+      const { filePath } = req.body;
+      if (!filePath) {
+        return res.status(400).json({ error: 'filePath is required' });
+      }
+
+      // 1. Verify Local Server
+      const localServer = os.hostname();
+      const localPtrPath = path.join(dataDir, '.local-server');
+      let serverName = localServer;
+      if (await fs.pathExists(localPtrPath)) {
+        serverName = (await fs.readFile(localPtrPath, 'utf8')).trim();
+      }
+
+      const serverDir = path.join(dataDir, serverName);
+      const configPath = path.join(serverDir, '.sentinel-config.json');
+      
+      if (!await fs.pathExists(configPath)) {
+        return res.status(400).json({ error: `Server directory for ${serverName} not initialized.` });
+      }
+
+      const config = await fs.readJson(configPath);
+      const absoluteFilePath = path.resolve(filePath);
+      const fileIndex = config.monitoredFiles.findIndex(f => f.path === absoluteFilePath);
+
+      if (fileIndex === -1) {
+        return res.status(404).json({ error: 'File is not currently being monitored.' });
+      }
+
+      const removedFile = config.monitoredFiles[fileIndex];
+
+      // 2. Remove from config
+      config.monitoredFiles.splice(fileIndex, 1);
+      await fs.writeJson(configPath, config, { spaces: 2 });
+
+      // 3. Remove from repository backup (data directory)
+      const relativePath = absoluteFilePath.replace(/^(\w:)?[\/\\]/, '');
+      const repoPath = path.join(serverDir, relativePath);
+      if (await fs.pathExists(repoPath)) {
+        await fs.remove(repoPath);
+      }
+
+      // 4. Commit changes to Git
+      await git.add('.');
+      await git.commit(`Stop monitoring [${path.basename(absoluteFilePath)}] via UI`);
+
+      res.json({ message: `Successfully stopped monitoring ${absoluteFilePath}. The live file on disk was NOT deleted.` });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   app.get('/api/config', async (req, res) => {
     try {
       const configPath = path.join(dataDir, '.sentinel-config.json');

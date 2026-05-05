@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import ReactDiffViewer from 'react-diff-viewer-continued';
-import { Clock, FileText, ChevronRight, Activity, Server, Shield, Sun, Moon, Lock, Settings, Code, Terminal, Key, Package, RotateCw, Folder, FolderPlus, X, Plus } from 'lucide-react';
+import { Clock, FileText, ChevronRight, Activity, Server, Shield, Sun, Moon, Lock, Settings, Code, Terminal, Key, Package, RotateCw, Folder, FolderPlus, X, Plus, Trash2 } from 'lucide-react';
 
 interface Commit {
   hash: string;
@@ -316,6 +316,22 @@ function App() {
     }
   };
 
+  const handleRemoveFile = async (e: React.MouseEvent, filePath: string) => {
+    e.stopPropagation();
+    if (!window.confirm(`Stop monitoring ${filePath}? This will remove it from the repository backup but will NOT delete the live file on disk.`)) {
+      return;
+    }
+
+    try {
+      const res = await axios.post(`${API_BASE}/config/remove`, { filePath });
+      alert(res.data.message);
+      if (selectedFile === filePath) setSelectedFile(null);
+      handleRefresh();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to remove configuration');
+    }
+  };
+
   const toggleTheme = () => {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
@@ -425,21 +441,42 @@ function App() {
                       <Icon size={12} /> {config.label}
                     </h3>
                     <ul className="space-y-1">
-                      {groupFiles.map((file) => (
-                        <li 
-                          key={file.path} 
-                          onClick={() => toggleFileFilter(file.path)}
-                          className={`text-xs py-1.5 px-2 rounded border cursor-pointer flex items-center gap-2 overflow-hidden transition-colors duration-200 ${
-                            selectedFile === file.path 
-                              ? 'bg-purple-100 dark:bg-purple-900/30 border-purple-300 dark:border-purple-700/50 text-purple-700 dark:text-purple-300' 
-                              : 'bg-slate-100 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/30 hover:border-slate-300 dark:hover:border-slate-600'
-                          }`}
-                          title={file.path}
-                        >
-                          {file.encrypted ? <Lock size={10} className="text-amber-500 shrink-0" /> : <FileText size={10} className="opacity-40 shrink-0" />}
-                          <span className="truncate">{file.path.split('/').pop()}</span>
-                        </li>
-                      ))}
+                      {groupFiles.map((file) => {
+                        const isDrifted = serverHealth[selectedServer]?.drifted?.includes(file.path);
+                        return (
+                          <li 
+                            key={file.path} 
+                            onClick={() => toggleFileFilter(file.path)}
+                            className={`group text-xs py-1.5 px-2 rounded border cursor-pointer flex items-center gap-2 overflow-hidden transition-colors duration-200 ${
+                              selectedFile === file.path 
+                                ? 'bg-purple-100 dark:bg-purple-900/30 border-purple-300 dark:border-purple-700/50 text-purple-700 dark:text-purple-300' 
+                                : 'bg-slate-100 dark:bg-slate-800/30 border-slate-200 dark:border-slate-700/30 hover:border-slate-300 dark:hover:border-slate-600'
+                            }`}
+                            title={file.path}
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                              {file.encrypted ? <Lock size={10} className="text-amber-500 shrink-0" /> : <FileText size={10} className="opacity-40 shrink-0" />}
+                              <span className="truncate">{file.path.split('/').pop()}</span>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {isDrifted && (
+                                <div className="flex items-center" title="File has drifted from repository">
+                                  <Activity size={10} className="text-rose-500 animate-pulse" />
+                                </div>
+                              )}
+                              {selectedServer === currentHost && (
+                                <button 
+                                  onClick={(e) => handleRemoveFile(e, file.path)}
+                                  title="Stop Monitoring"
+                                  className="p-1 rounded hover:bg-rose-100 dark:hover:bg-rose-900/30 text-rose-500 opacity-0 group-hover:opacity-100 transition-all"
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 );
