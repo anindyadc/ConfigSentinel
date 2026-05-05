@@ -19,9 +19,12 @@ export function startApi(dataDir, port = 3001) {
   app.use(express.json());
 
   app.post('/api/heartbeat', (req, res) => {
-    const { serverName } = req.body;
+    const { serverName, drifted } = req.body;
     if (serverName) {
-      serverHealth.set(serverName, Date.now());
+      serverHealth.set(serverName, { 
+        lastSeen: Date.now(), 
+        drifted: drifted || [] 
+      });
       res.json({ status: 'ok' });
     } else {
       res.status(400).json({ error: 'serverName is required' });
@@ -33,13 +36,64 @@ export function startApi(dataDir, port = 3001) {
     const now = Date.now();
     const OFFLINE_THRESHOLD = 2 * 60 * 1000; // 2 minutes
 
-    serverHealth.forEach((lastSeen, name) => {
+    serverHealth.forEach((data, name) => {
       health[name] = {
-        online: (now - lastSeen) < OFFLINE_THRESHOLD,
-        lastSeen
+        online: (now - data.lastSeen) < OFFLINE_THRESHOLD,
+        lastSeen: data.lastSeen,
+        drifted: data.drifted || []
       };
     });
     res.json(health);
+  });
+
+  app.get('/api/security', async (req, res) => {
+    try {
+      const { server, file } = req.query;
+      if (!server || !file) {
+        return res.status(400).json({ error: 'server and file are required' });
+      }
+
+      const relPath = file.startsWith('/') ? file.substring(1) : file;
+      const filePath = path.join(dataDir, server, relPath);
+
+      if (!await fs.pathExists(filePath)) {
+        return res.status(404).json({ error: 'File not found' });
+      }
+
+      // 1. Get Decrypted Content
+      const serverConfigPath = path.join(dataDir, server, '.sentinel-config.json');
+      let isEncrypted = false;
+      if (await fs.pathExists(serverConfigPath)) {
+        const serverConfig = await fs.readJson(serverConfigPath);
+        const fileMetadata = serverConfig.monitoredFiles.find(m => {
+          const mRel = (typeof m === 'string' ? m : m.path).replace(/^(\w:)?[\/\\]/, '').replace(/\\/g, '/');
+          const requestRel = relPath.replace(/\\/g, '/');
+          return requestRel === mRel;
+        });
+        isEncrypted = fileMetadata?.encrypted || false;
+      }
+
+      let content = await fs.readFile(filePath, 'utf8');
+      if (isEncrypted) {
+        const masterKey = process.env.SENTINEL_MASTER_KEY;
+        if (masterKey) {
+          try {
+            content = decrypt(content, masterKey);
+          } catch (err) {}
+        }
+      }
+
+      // 2. Scan content for secrets (temporary file approach since scanForSecrets takes path)
+      const tempPath = path.join(os.tmpdir(), `sentinel-scan-${Date.now()}.tmp`);
+      await fs.writeFile(tempPath, content);
+      const { scanForSecrets } = await import('./security.js');
+      const secrets = await scanForSecrets(tempPath);
+      await fs.remove(tempPath);
+
+      res.json({ secrets });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   app.get('/api/content', async (req, res) => {
@@ -164,10 +218,23 @@ export function startApi(dataDir, port = 3001) {
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
-  });
+    });
 
-  app.get('/api/history', async (req, res) => {
+    app.get('/api/drift', async (req, res) => {
     try {
+      const { server } = req.query;
+      // We can only check drift if we are on the server that has the live files
+      // But for simplicity in this distributed model, we'll try to check drift 
+      // if the data exists locally.
+      const { checkDrift } = await import('./watcher.js');
+      const drifted = await checkDrift(dataDir);
+      res.json(drifted);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+    });
+
+    app.get('/api/history', async (req, res) => {    try {
       const { server, file } = req.query;
       let options = [];
       if (server) {
@@ -271,6 +338,86 @@ export function startApi(dataDir, port = 3001) {
       } else {
         res.json([]);
       }
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/config/add', async (req, res) => {
+    try {
+      const { filePath, group, encrypt: forceEncrypt } = req.body;
+      if (!filePath || !group) {
+        return res.status(400).json({ error: 'filePath and group are required' });
+      }
+
+      // 1. Verify Local Server
+      const localServer = os.hostname();
+      const localPtrPath = path.join(dataDir, '.local-server');
+      let serverName = localServer;
+      if (await fs.pathExists(localPtrPath)) {
+        serverName = (await fs.readFile(localPtrPath, 'utf8')).trim();
+      }
+
+      const serverDir = path.join(dataDir, serverName);
+      const configPath = path.join(serverDir, '.sentinel-config.json');
+      
+      if (!await fs.pathExists(configPath)) {
+        return res.status(400).json({ error: `Server directory for ${serverName} not initialized.` });
+      }
+
+      const absoluteFilePath = path.resolve(filePath);
+      if (!await fs.pathExists(absoluteFilePath)) {
+        return res.status(404).json({ error: `File not found: ${absoluteFilePath}` });
+      }
+
+      const config = await fs.readJson(configPath);
+      if (config.monitoredFiles.find(f => f.path === absoluteFilePath)) {
+        return res.status(400).json({ error: 'File is already being monitored.' });
+      }
+
+      // 2. Encryption logic
+      let shouldEncrypt = forceEncrypt === true;
+      if (group === 'ssh' || group === 'env') shouldEncrypt = true;
+
+      const masterKey = process.env.SENTINEL_MASTER_KEY;
+      if (shouldEncrypt && !masterKey) {
+        return res.status(400).json({ error: 'SENTINEL_MASTER_KEY is required for encryption.' });
+      }
+
+      // 3. Security Scan
+      const { scanForSecrets } = await import('./security.js');
+      const secrets = await scanForSecrets(absoluteFilePath);
+
+      // 4. Sync to data dir
+      const relativePath = absoluteFilePath.replace(/^(\w:)?[\/\\]/, '');
+      const targetPath = path.join(serverDir, relativePath);
+      await fs.ensureDir(path.dirname(targetPath));
+
+      if (shouldEncrypt) {
+        const { encrypt } = await import('./encryption.js');
+        const content = await fs.readFile(absoluteFilePath, 'utf8');
+        const encryptedContent = encrypt(content, masterKey);
+        await fs.writeFile(targetPath, encryptedContent);
+      } else {
+        await fs.copy(absoluteFilePath, targetPath);
+      }
+
+      // 5. Update config
+      config.monitoredFiles.push({
+        path: absoluteFilePath,
+        group: group,
+        encrypted: shouldEncrypt
+      });
+      await fs.writeJson(configPath, config, { spaces: 2 });
+
+      // 6. Commit changes
+      await git.add('.');
+      await git.commit(`Add [${path.basename(absoluteFilePath)}] via UI to group [${group}]`);
+
+      res.json({ 
+        message: `Successfully added ${absoluteFilePath}`,
+        secrets: secrets.length > 0 ? secrets : null
+      });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

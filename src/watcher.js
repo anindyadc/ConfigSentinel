@@ -52,7 +52,8 @@ export async function checkDrift(dataDir) {
     }
 
     if (liveContent !== repoContent) {
-      drifted.push(fileObj.path);
+      const normalizedPath = '/' + fileObj.path.replace(/^(\w:)?[\/\\]/, '').replace(/\\/g, '/');
+      drifted.push(normalizedPath);
     }
   }
 
@@ -86,10 +87,11 @@ export async function startWatcher(dataDir) {
     console.log(chalk.blue(`Sending heartbeats to ${config.dashboardUrl}...`));
     const sendHeartbeat = async () => {
       try {
+        const drifted = await checkDrift(dataDir);
         await fetch(`${config.dashboardUrl}/api/heartbeat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ serverName })
+          body: JSON.stringify({ serverName, drifted })
         });
       } catch (err) {
         // Silently fail heartbeats to not spam logs if dashboard is down

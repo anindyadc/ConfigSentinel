@@ -8,18 +8,14 @@ ConfigSentinel is a Node.js-based configuration management tool that uses Git as
    - Always use the `serverName` from `.sentinel-config.json` to namespace files in the Git repository.
    - The repository structure should be: `data/<serverName>/<original_path>`.
 2. **Configuration Grouping & Security**:
-   - Use groups to categorize files: `nginx`, `env`, `pm2`, `script`, `ssh`, `other`.
+   - Use groups to categorize files: `nginx`, `env`, `pm2`, `script`, `ssh`, `other`, or **Dynamic Custom Groups**.
    - **Auto-Encryption**: Files in `ssh` and `env` groups are automatically encrypted using AES-256-GCM before being stored in the data directory.
-   - **Drift Detection**: The `drift` command (and watcher startup) compares live files against the repository to detect unmanaged changes.
-   - Use `config-sentinel list` to view monitored files by group.
-   - Use `config-sentinel update <path> -g <group>` to change a file's category.
-3. **Remote Synchronization & Observability**:
-   - **Central Repository**: All servers sync to a shared private Git repository.
-   - **Namespacing**: Files are stored as `data/<serverName>/<path>`.
-   - **Health Monitoring**: Agents send heartbeats to the dashboard API via `fetch` POST requests.
-   - **Push/Pull Workflow**:
-     - Remote nodes `push` changes when they occur.
-     - Central nodes (dashboards) `pull` changes via the `refresh` API or `save` command.
+   - **Drift Detection**: The dashboard and CLI monitor for discrepancies between live files and the repository. In the UI, drifted files are marked with a pulsing indicator.
+   - Use `config-sentinel list` to view monitored files; the CLI dynamically detects and sorts all custom groups.
+3. **Dashboard Orchestration**:
+   - **UI-Driven Add**: Users can add files to the local server directly via the dashboard.
+   - **Security Observability**: The dashboard runs automated secret scans and displays alerts for sensitive data.
+   - **Remote Synchronization**: Agents send heartbeats (including drift status) to the dashboard API.
 4. **Security**: 
    - Before any `git commit`, run the `scanForSecrets` utility.
    - Flag potential secrets in the CLI and logs.

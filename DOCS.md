@@ -67,8 +67,20 @@ Adds a file to be tracked.
 ### The Interface
 The dashboard is split into three main areas:
 1.  **Sidebar**: Select between different servers and browse their grouped configurations.
-2.  **Meta Area**: View server health status and toggle between **History** and **Compare** modes.
-3.  **Content Area**: View diffs, commit logs, or side-by-side server comparisons.
+    - **Drift Indicators**: Files with unmanaged local changes are marked with a pulsing rose-colored icon.
+    - **Add Button (+)**: (Local Server Only) Use the plus icon near "Configurations" to add new files and create custom groups directly from the UI.
+2.  **Meta Area**: View server health status (online/offline) and toggle between **History** and **Compare** modes.
+3.  **Content Area**: 
+    - **Security Alerts**: High-visibility warnings appear at the top if potential secrets (API keys, JWTs) are detected in the active file.
+    - **History/Compare**: View diffs, commit logs, or side-by-side server comparisons.
+
+### Adding Configurations from UI
+*Available for the Local Server only.*
+1. Click the **+** button in the sidebar.
+2. Provide the absolute path to the file on disk.
+3. Select an existing group or **type a brand new group name** to create it dynamically.
+4. Toggle encryption if needed (auto-enabled for `ssh` and `env`).
+5. Submit to instantly back up the file to the Git repository.
 
 ### Server Compare
 1. Select a file in the sidebar.

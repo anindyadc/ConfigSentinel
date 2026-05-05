@@ -89,6 +89,7 @@ function App() {
   const [files, setFiles] = useState<ConfigFile[]>([]);
   const [servers, setServers] = useState<string[]>([]);
   const [serverHealth, setServerHealth] = useState<Record<string, ServerHealth>>({});
+  const [driftedFiles, setDriftedFiles] = useState<string[]>([]);
   const [selectedServer, setSelectedServer] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [currentHost, setCurrentHost] = useState<string>('');
@@ -501,6 +502,26 @@ function App() {
 
           {/* Diff View Area */}
           <div className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950 p-4 transition-colors duration-200">
+            {selectedFile && securityReport.length > 0 && (
+              <div className="mb-6 p-4 rounded-lg bg-rose-50 dark:bg-rose-900/10 border border-rose-200 dark:border-rose-900/30 shadow-sm">
+                <div className="flex items-center gap-2 mb-3">
+                  <Shield size={16} className="text-rose-600 dark:text-rose-500" />
+                  <h3 className="text-sm font-bold text-rose-700 dark:text-rose-400">Security Alert: Potential Secrets Detected</h3>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {securityReport.map((sec, i) => (
+                    <div key={i} className="text-xs p-2 bg-white dark:bg-rose-950/30 rounded border border-rose-100 dark:border-rose-900/50 flex flex-col gap-1">
+                      <div className="flex justify-between items-center">
+                        <span className="font-mono text-[10px] bg-rose-100 dark:bg-rose-900/50 px-1.5 py-0.5 rounded text-rose-700 dark:text-rose-300">Line {sec.line}</span>
+                        <span className="text-rose-500/70 dark:text-rose-400/50 font-mono text-[9px] uppercase tracking-tighter">Pattern Match</span>
+                      </div>
+                      <p className="font-mono text-slate-600 dark:text-slate-300 break-all">{sec.snippet}***</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {viewMode === 'history' ? (
               selectedCommit ? (
                 <div className="space-y-4">
@@ -558,6 +579,100 @@ function App() {
           </div>
         </main>
       </div>
+      {/* Add Configuration Modal */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-purple-100 dark:bg-purple-900/30 rounded-lg text-purple-600 dark:text-purple-400">
+                  <FolderPlus size={20} />
+                </div>
+                <h3 className="font-bold dark:text-white">Add Configuration</h3>
+              </div>
+              <button 
+                onClick={() => setShowAddModal(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-slate-500"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            
+            <form onSubmit={handleAddFile} className="p-6 space-y-5">
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                  <FileText size={12} /> Absolute File Path
+                </label>
+                <input 
+                  type="text" 
+                  value={newFilePath}
+                  onChange={(e) => setNewFilePath(e.target.value)}
+                  placeholder="/etc/nginx/nginx.conf"
+                  required
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all dark:text-slate-200"
+                />
+                <p className="text-[9px] text-slate-400 dark:text-slate-500 italic px-1">Tip: File must be accessible by the ConfigSentinel process.</p>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                  <Plus size={12} /> Group Category
+                </label>
+                <div className="relative">
+                  <input 
+                    type="text" 
+                    value={newGroup}
+                    onChange={(e) => setNewGroup(e.target.value)}
+                    placeholder="nginx, env, or create new..."
+                    required
+                    list="existing-groups"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm rounded-lg p-3 focus:outline-none focus:ring-2 focus:ring-purple-500/20 focus:border-purple-500 transition-all dark:text-slate-200"
+                  />
+                  <datalist id="existing-groups">
+                    {Object.keys(GROUP_CONFIG).map(g => <option key={g} value={g} />)}
+                  </datalist>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700/50">
+                <div className="flex items-center h-5">
+                  <input
+                    id="encrypt-checkbox"
+                    type="checkbox"
+                    checked={newEncrypt}
+                    onChange={(e) => setNewEncrypt(e.target.checked)}
+                    className="w-4 h-4 text-purple-600 bg-white border-slate-300 rounded focus:ring-purple-500 dark:focus:ring-purple-600 dark:ring-offset-slate-800 focus:ring-2 dark:bg-slate-700 dark:border-slate-600"
+                  />
+                </div>
+                <div className="text-sm">
+                  <label htmlFor="encrypt-checkbox" className="font-medium text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                    <Lock size={12} className="text-amber-500" /> Encrypt content
+                  </label>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500">Automatically enabled for 'env' and 'ssh' groups.</p>
+                </div>
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button 
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="flex-1 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-400"
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 px-4 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold shadow-lg shadow-purple-600/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {isSubmitting ? <Activity size={16} className="animate-spin" /> : <FolderPlus size={16} />}
+                  Add Configuration
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

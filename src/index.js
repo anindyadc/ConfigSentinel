@@ -179,12 +179,19 @@ program
 
       console.log(chalk.bold(`\nMonitored files for server: ${chalk.cyan(serverName)}`));
       
-      const grouped = GROUPS.reduce((acc, group) => {
+      const allGroups = [...new Set(config.monitoredFiles.map(f => f.group || 'other'))];
+      const sortedGroups = allGroups.sort((a, b) => {
+        if (a === 'other') return 1;
+        if (b === 'other') return -1;
+        return a.localeCompare(b);
+      });
+
+      const grouped = sortedGroups.reduce((acc, group) => {
         acc[group] = config.monitoredFiles.filter(f => (f.group || 'other') === group);
         return acc;
       }, {});
 
-      GROUPS.forEach(group => {
+      sortedGroups.forEach(group => {
         if (grouped[group].length > 0) {
           console.log(`\n${chalk.magenta.bold(group.toUpperCase())}`);
           grouped[group].forEach(file => {
