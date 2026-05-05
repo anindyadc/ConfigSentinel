@@ -39,7 +39,7 @@ const EmptyState = ({ message }: { message: string }) => (
   </div>
 );
 
-const diffStyles = (theme: 'light' | 'dark') => ({
+const diffStyles = () => ({
   variables: {
     dark: {
       diffViewerBackground: '#020617',
@@ -529,7 +529,7 @@ function App() {
                       newValue={diff}
                       splitView={false}
                       useDarkTheme={theme === 'dark'}
-                      styles={diffStyles(theme)}
+                      styles={diffStyles()}
                     />
                   </div>
                 </div>
@@ -546,7 +546,7 @@ function App() {
                     leftTitle={`${compareTargetServer} (Target)`}
                     rightTitle={`${selectedServer} (Source)`}
                     useDarkTheme={theme === 'dark'}
-                    styles={diffStyles(theme)}
+                    styles={diffStyles()}
                   />
                 </div>
               ) : (

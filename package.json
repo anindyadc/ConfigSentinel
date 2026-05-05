@@ -9,8 +9,10 @@
   },
   "scripts": {
     "start": "node src/index.js",
+    "dashboard:build": "cd dashboard && npm install && npm run build",
     "dashboard:api": "node src/index.js dashboard",
     "dashboard:ui": "cd dashboard && npm run dev",
+    "deploy:pm2": "npm run dashboard:build && pm2 start ecosystem.config.cjs",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
